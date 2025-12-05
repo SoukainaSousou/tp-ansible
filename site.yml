@@ -1,0 +1,93 @@
+---
+- name: Déploiement TP Ansible - Site e-commerce
+  hosts: web
+  become: yes
+  
+  vars:
+    php_packages:
+      - php-fpm
+      - php-cli
+      - php-mysql
+      - php-curl
+  
+  tasks:
+    - name: Afficher le début du déploiement
+      debug:
+        msg: "🚀 Déploiement en cours... Cette étape peut prendre 2-3 minutes"
+    
+    - name: Mettre à jour apt
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+    
+    - name: Installer NGINX
+      apt:
+        name: nginx
+        state: present
+      register: nginx_install
+      
+    - name: Afficher progression NGINX
+      debug:
+        msg: "✅ NGINX installé avec succès"
+      when: nginx_install.changed
+    
+    - name: Installer PHP
+      apt:
+        name: "{{ php_packages }}"
+        state: present
+      register: php_install
+      async: 300  # 5 minutes max en async
+      poll: 10    # Vérifie toutes les 10 secondes
+      
+    - name: Afficher progression PHP
+      debug:
+        msg: "✅ PHP installé avec succès"
+      when: php_install.changed
+      
+    - name: Configurer NGINX
+      copy:
+        src: default
+        dest: /etc/nginx/sites-available/default
+      notify: restart nginx
+      
+    - name: Créer répertoire web
+      file:
+        path: /var/www/html
+        state: directory
+        mode: '0755'
+      
+    - name: Déployer le site
+      copy:
+        src: site/
+        dest: /var/www/html/
+        mode: '0755'
+      
+    - name: Démarrer et activer nginx
+      systemd:
+        name: nginx
+        state: started
+        enabled: yes
+        
+    - name: Démarrer et activer php-fpm
+      systemd:
+        name: php8.1-fpm
+        state: started
+        enabled: yes
+      ignore_errors: yes
+        
+    - name: Afficher la fin du déploiement
+      debug:
+        msg: |
+          🎉 DÉPLOIEMENT TERMINÉ !
+          📍 Site disponible à : http://{{ ansible_host }}
+          
+          Si le site ne s'affiche pas immédiatement :
+          1. Attendez 30 secondes
+          2. Actualisez la page (F5)
+          3. Vérifiez : sudo systemctl status nginx
+  
+  handlers:
+    - name: restart nginx
+      systemd:
+        name: nginx
+        state: restarted
